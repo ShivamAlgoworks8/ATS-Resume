@@ -83,6 +83,8 @@ export interface ResumeSuggestion {
   suggestedChange: string;
   requiresCandidateVerification: boolean;
   decision: SuggestionDecision;
+  jobTitle?: string;
+  company?: string;
 }
 
 export interface ContactInfo {

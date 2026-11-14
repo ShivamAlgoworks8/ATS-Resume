@@ -131,23 +131,23 @@ export class WorkflowStateService {
         this.toast.show('ATS analysis completed.');
         onComplete();
       },
-      error: () => {
-        // The current backend does not expose /analyze, so keep the local preview usable
-        // while marking it clearly as an estimate.
-        const computedAnalysis = buildPreviewAtsAnalysis(
-          resume.id,
-          this.editableStructured(),
-          resume.extractedText,
-          requestPayload.jobTitle,
-          requestPayload.companyName,
-          requestPayload.jobDescription
-        );
-        this.analysisResult.set(computedAnalysis);
-        this.recordHistoryEntry(resume, computedAnalysis);
-        this.analyzing.set(false);
-        this.toast.show('Preview analysis complete. This result was generated locally.');
-        onComplete();
-      },
+        error: () => {
+          // The current backend does not expose /analyze, so keep the local preview usable
+          // while marking it clearly as an estimate.
+          const computedAnalysis = buildPreviewAtsAnalysis(
+            resume.id,
+            this.editableStructured(),
+            resume.extractedText,
+            requestPayload.jobTitle,
+            requestPayload.companyName,
+            requestPayload.jobDescription
+          );
+          this.analysisResult.set(computedAnalysis);
+          this.recordHistoryEntry(resume, computedAnalysis);
+          this.analyzing.set(false);
+          this.toast.show('Preview analysis complete. This result was generated locally.');
+          onComplete();
+        },
     });
   }
 
@@ -178,57 +178,57 @@ export class WorkflowStateService {
     let count = 0;
 
     for (const sug of approved) {
-      if (sug.category === 'SUMMARY_IMPROVEMENTS') {
-        draft.professionalSummary = sug.suggestedChange;
-        draft.summaryAiModified = true;
-        count++;
-      } else if (sug.category === 'MISSING_SKILLS') {
-        const skillToAdd = sug.suggestedChange.trim();
-        const allExisting = draft.skillCategories
-          .flatMap((c) => c.skills)
-          .map((s) => s.toLowerCase());
-        if (skillToAdd && !allExisting.includes(skillToAdd.toLowerCase())) {
-          if (draft.skillCategories.length === 0) {
-            draft.skillCategories.push({
-              id: 'cat-1',
-              categoryName: 'Technical Skills',
-              skills: [skillToAdd],
-            });
-          } else {
-            const targetGroup = draft.skillCategories[draft.skillCategories.length - 1];
-            targetGroup.skills = [...targetGroup.skills, skillToAdd];
-          }
+        if (sug.category === 'SUMMARY_IMPROVEMENTS') {
+          draft.professionalSummary = sug.suggestedChange;
+          draft.summaryAiModified = true;
           count++;
-        }
-      } else if (
+            } else if (sug.category === 'MISSING_SKILLS') {
+              const skillToAdd = sug.suggestedChange.trim();
+              const allExisting = draft.skillCategories
+                .flatMap((c) => c.skills)
+                .map((s) => s.toLowerCase());
+              if (skillToAdd && !allExisting.includes(skillToAdd.toLowerCase())) {
+                if (draft.skillCategories.length === 0) {
+                  draft.skillCategories.push({
+                    id: 'cat-1',
+                    categoryName: 'Technical Skills',
+                    skills: [skillToAdd],
+                  });
+                } else {
+                  const targetGroup = draft.skillCategories[draft.skillCategories.length - 1];
+                  targetGroup.skills = [...targetGroup.skills, skillToAdd];
+                }
+                count++;
+              }
+            } else if (
         sug.category === 'EXPERIENCE_IMPROVEMENTS' ||
-        sug.category === 'ACHIEVEMENTS_METRICS' ||
-        sug.category === 'MISSING_KEYWORDS'
+                sug.category === 'ACHIEVEMENTS_METRICS' ||
+                sug.category === 'MISSING_KEYWORDS'
       ) {
-        if (draft.experience.length > 0) {
-          const firstExp = draft.experience[0];
-          if (!firstExp.bullets.includes(sug.suggestedChange)) {
-            firstExp.bullets = [sug.suggestedChange, ...firstExp.bullets];
-            firstExp.aiModified = true;
-            count++;
-          }
-        }
-      } else if (sug.category === 'PROJECT_IMPROVEMENTS') {
-        if (draft.projects.length > 0) {
-          const firstProj = draft.projects[0];
-          if (!firstProj.bullets.includes(sug.suggestedChange)) {
-            firstProj.bullets = [sug.suggestedChange, ...firstProj.bullets];
-            firstProj.aiModified = true;
-            count++;
-          }
-        }
-      }
-    }
+                  if (draft.experience.length > 0) {
+                    const firstExp = draft.experience[0];
+                    if (!firstExp.bullets.includes(sug.suggestedChange)) {
+                      firstExp.bullets = [sug.suggestedChange, ...firstExp.bullets];
+                      firstExp.aiModified = true;
+                      count++;
+                    }
+                  }
+                    } else if (sug.category === 'PROJECT_IMPROVEMENTS') {
+                      if (draft.projects.length > 0) {
+                        const firstProj = draft.projects[0];
+                        if (!firstProj.bullets.includes(sug.suggestedChange)) {
+                          firstProj.bullets = [sug.suggestedChange, ...firstProj.bullets];
+                          firstProj.aiModified = true;
+                          count++;
+                        }
+                      }
+                    }
+                  }
 
-    this.editableStructured.set(draft);
-    this.appliedSuggestionCount.set(count);
-    return count;
-  }
+                  this.editableStructured.set(draft);
+                  this.appliedSuggestionCount.set(count);
+                  return count;
+                }
 
   resetStudioToOriginal(): void {
     const origCopy: StructuredResume = JSON.parse(JSON.stringify(this.originalStructured()));
@@ -237,48 +237,48 @@ export class WorkflowStateService {
     this.toast.show('Restored original resume content.');
   }
 
-  saveStudioChanges(): void {
-    const resume = this.activeResume();
-    const currentStructured = this.editableStructured();
-    this.lastSavedAt.set(
-      new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    );
+    saveStudioChanges(): void {
+      const resume = this.activeResume();
+      const currentStructured = this.editableStructured();
+      this.lastSavedAt.set(
+        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      );
 
-    if (!resume) {
-      this.toast.show('Saved changes to Resume Generator.');
-      return;
-    }
+      if(!resume) {
+        this.toast.show('Saved changes to Resume Generator.');
+        return;
+      }
 
     this.resumeApi.saveStructuredResumeOnBackend(resume.id, currentStructured).subscribe({
-      next: (saved) => {
-        this.editableStructured.set(saved);
-        this.toast.show('Resume changes saved to backend.');
-      },
-      error: () => {
-        this.toast.show('Could not save changes to the backend. Your edits remain in this session only.');
-      },
-    });
-  }
+        next: (saved) => {
+          this.editableStructured.set(saved);
+          this.toast.show('Resume changes saved to backend.');
+        },
+        error: () => {
+          this.toast.show('Could not save changes to the backend. Your edits remain in this session only.');
+        },
+      });
+    }
 
-  addSavedJd(jd: Omit<SavedJobDescription, 'id' | 'savedDate'>): void {
-    const created: SavedJobDescription = {
-      ...jd,
-      id: `jd-${Date.now()}`,
-      savedDate: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-      isMockData: false,
-    };
-    this.savedJds.update((list) => [created, ...list]);
-    this.toast.show(`Saved "${created.title}".`);
-  }
+    addSavedJd(jd: Omit<SavedJobDescription, 'id' | 'savedDate'>): void {
+      const created: SavedJobDescription = {
+        ...jd,
+        id: `jd-${Date.now()}`,
+        savedDate: new Date().toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
+        isMockData: false,
+      };
+      this.savedJds.update((list) => [created, ...list]);
+      this.toast.show(`Saved "${created.title}".`);
+    }
 
-  deleteSavedJd(id: string): void {
-    this.savedJds.update((list) => list.filter((item) => item.id !== id));
-    this.toast.show('Removed job description.');
-  }
+    deleteSavedJd(id: string): void {
+      this.savedJds.update((list) => list.filter((item) => item.id !== id));
+      this.toast.show('Removed job description.');
+    }
 
   private recordHistoryEntry(resume: ResumeRecord, analysis: AtsAnalysisResponse): void {
     const entry: AnalysisHistoryRecord = {
