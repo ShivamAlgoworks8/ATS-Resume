@@ -21,6 +21,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -154,6 +156,7 @@ public class ResumeAnalysisService {
                   * STRICTLY EXCLUDE all generic filler words (e.g., "technical", "analysis", "technology", "skills", "experience", "knowledge", "responsibilities", "development", "developer", "engineering").
                   * STRICTLY EXCLUDE all soft skills, behavioral traits, and personal attributes (e.g., "adaptability", "attention to detail", "communication", "teamwork", "collaboration", "problem solving", "critical thinking", "creativity", "leadership", "time management", "multitasking", "work ethic", "fast learner", "flexible"). These are NOT technical skills and must NEVER appear in matched/missing/relevant skills.
                 - Evaluate both work experience and any projects present in the resume against the job description. Never invent projects if the resume has none.
+                - Do NOT treat internship duration as full-time employment duration. Use the employmentType field in each experience entry; assess internships separately from full-time work.
                 - For "sanitizedProjects": if the resume has <= 10 projects, include all of them; if > 10 projects, select only the top 10 most relevant to the JD. For each selected project, convert its title ("genericTitle") and bullets ("sanitizedBullets") into generic, professional descriptions that do NOT reveal exact project names, client names, internal modules, or confidential details, while accurately communicating the candidate's real contributions, functionality, and technical skills without inventing facts.
                 - For "optimizedProfessionalSummary": analyze and understand the candidate's entire resume (experience, core technical skills, projects, and domain impact) alongside the target Job Description, and write an impactful, ATS-optimized professional profile summary of approximately 75 to 80 words (strictly maximum 80 words). Use ONLY real facts, skills, and experience from the resume, tailored to the JD, with zero meta-instructions.
                 - Provide 0-100 scores for "skillsMatchPercentage", "experienceRelevance", "educationRelevance", and "formattingScore", plus a concise "executiveSummary".
@@ -193,9 +196,14 @@ public class ResumeAnalysisService {
                 + " " + structured.path("experience")
                 + " " + originalProjects;
 
+        int internshipMonths = structured.path("internshipExperienceMonths").isNumber()
+                ? structured.path("internshipExperienceMonths").asInt(0)
+                : (parsingService != null ? parsingService.calculateInternshipMonths(structured) : 0);
+
         String userPrompt = "Target Job Title: " + jobTitle
                 + "\nTarget Company: " + companyName
-                + "\nCandidate Experience: " + totalMonths + " months (" + totalYears + " years)"
+                + "\nCandidate Full-Time Experience: " + totalMonths + " months (" + totalYears + " years)"
+                + "\nCandidate Internship Experience: " + internshipMonths + " months"
                 + "\n\nJob Description:\n" + jd
                 + "\n\nResume JSON:\n" + promptResume.toString();
 
@@ -250,8 +258,16 @@ public class ResumeAnalysisService {
         out.put("isMockPreview", false);
         out.put("aiPowered", true);
         out.put("parsingMethod", "GROQ");
+        int requiredExperienceMonths = extractRequiredExperienceMonths(jd);
         out.put("totalExperienceMonths", totalMonths);
         out.put("totalExperienceYears", totalYears);
+        out.put("fullTimeExperienceMonths", totalMonths);
+        out.put("internshipExperienceMonths", internshipMonths);
+        out.put("requiredFullTimeExperienceMonths", requiredExperienceMonths);
+        out.put("experienceRequirementSpecified", requiredExperienceMonths >= 0);
+        out.put("experienceGapMonths", requiredExperienceMonths >= 0
+                ? Math.max(0, requiredExperienceMonths - totalMonths)
+                : 0);
 
         ArrayNode matchedKwArr = out.putArray("matchedKeywords");
         copyMergedStrings(aiResult.path("matchedKeywords"), aiResult.path("matchedSkills"), matchedKwArr);
@@ -282,9 +298,11 @@ public class ResumeAnalysisService {
                 : aiSkillsScore;
 
         // Experience relevance is calculated in Java: 80% JD-keyword coverage inside
-        // experience/project text
-        // plus 20% years of experience (capped at 5 years). The AI score is only a
-        // fallback.
+        // experience/project text + (when the JD states a requirement) 20% duration
+        // score based on the JD's minimum required experience. If the JD has no
+        // explicit
+        // experience requirement, score coverage alone instead of inventing a duration
+        // target.
         int aiExpScore = clampScore(aiResult.path("experienceRelevance").asInt(0));
         if (totalJdSkills > 0) {
             String normExperience = normalizeTerm(structured.path("experience") + " " + originalProjects);
@@ -297,13 +315,22 @@ public class ResumeAnalysisService {
                 }
             }
             double coverage = usedInWork * 100.0 / totalJdSkills;
-            double duration = Math.min(totalMonths, 60) / 60.0 * 100.0;
-            aiExpScore = clampScore((int) Math.round(coverage * 0.8 + duration * 0.2));
+            if (requiredExperienceMonths < 0) {
+                // No experience requirement was stated in the JD, so duration is not scored.
+                aiExpScore = clampScore((int) Math.round(coverage));
+            } else {
+                double duration = calculateDurationScore(totalMonths, requiredExperienceMonths);
+                aiExpScore = clampScore((int) Math.round(coverage * 0.8 + duration * 0.2));
+            }
+        } else if (requiredExperienceMonths >= 0) {
+            double duration = calculateDurationScore(totalMonths, requiredExperienceMonths);
+            aiExpScore = clampScore((int) Math.round(duration));
         }
         int expRelevance = validateExperienceScore(
                 aiExpScore,
                 totalMonths,
-                structured);
+                structured,
+                requiredExperienceMonths);
         int eduRelevance = validateEducationScore(
                 clampScore(aiResult.path("educationRelevance").asInt(0)),
                 structured);
@@ -443,9 +470,100 @@ public class ResumeAnalysisService {
         item.put("detail", detail);
     }
 
-    private int validateExperienceScore(int aiScore, int totalMonths, JsonNode structured) {
+    private static final Pattern EXPERIENCE_RANGE_PATTERN = Pattern.compile(
+            "(?i)\\b(?:experience\\s*(?:required|needed)?\\s*[:\\-]?\\s*)?(\\d+(?:\\.\\d+)?)\\s*(?:-|–|—|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(years?|yrs?|months?|mos?)\\b(?:\\s*(?:of\\s+)?(?:[\\w-]+\\s+){0,4}experience)?");
+    private static final Pattern EXPERIENCE_REVERSE_RANGE_PATTERN = Pattern.compile(
+            "(?i)\\bexperience\\s*(?:required|needed)?\\s*[:\\-]?\\s*(\\d+(?:\\.\\d+)?)\\s*(?:-|–|—|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(years?|yrs?|months?|mos?)\\b");
+    private static final Pattern EXPERIENCE_SINGLE_PATTERN = Pattern.compile(
+            "(?i)\\b(?:(?:minimum|min(?:imum)?\\s+of|at\\s+least|around|approximately)\\s+)?(\\d+(?:\\.\\d+)?)\\s*\\+?\\s*(years?|yrs?|months?|mos?)\\s*(?:of\\s+)?(?:[\\w-]+\\s+){0,4}experience\\b");
+    private static final Pattern EXPERIENCE_REVERSE_PATTERN = Pattern.compile(
+            "(?i)\\bexperience\\s*(?:required|needed|of)?\\s*[:\\-]?\\s*(\\d+(?:\\.\\d+)?)\\s*\\+?\\s*(years?|yrs?|months?|mos?)\\b");
+    private static final Pattern ZERO_EXPERIENCE_PATTERN = Pattern.compile(
+            "(?i)\\b(fresher|freshers|fresh\\s+graduate|fresh\\s+graduates|no\\s+prior\\s+experience|no\\s+previous\\s+experience|no\\s+experience\\s+(?:required|needed)|0\\s*(?:years?|yrs?|months?)\\s*(?:of\\s+)?(?:[\\w-]+\\s+)?experience)\\b");
+    private static final Pattern FRESHER_EXCLUSION_PATTERN = Pattern.compile(
+            "(?i)\\b(fresher|freshers|fresh\\s+graduates?)\\b.{0,60}\\b(not\\s+eligible|not\\s+accepted|not\\s+allowed|cannot\\s+apply|ineligible)\\b");
+
+    /**
+     * Returns the minimum full-time experience required by the JD.
+     * -1 means the JD does not state a clear experience requirement.
+     * A range such as "2-4 years" uses the minimum (2 years).
+     */
+    private int extractRequiredExperienceMonths(String jd) {
+        if (jd == null || jd.isBlank()) {
+            return -1;
+        }
+
+        String text = jd.replace('\u2013', '-').replace('\u2014', '-');
+
+        if (!FRESHER_EXCLUSION_PATTERN.matcher(text).find()
+                && ZERO_EXPERIENCE_PATTERN.matcher(text).find()) {
+            return 0;
+        }
+
+        Matcher revRangeMatcher = EXPERIENCE_REVERSE_RANGE_PATTERN.matcher(text);
+        if (revRangeMatcher.find()) {
+            return experienceValueToMonths(revRangeMatcher.group(1), revRangeMatcher.group(3));
+        }
+
+        Matcher rangeMatcher = EXPERIENCE_RANGE_PATTERN.matcher(text);
+        if (rangeMatcher.find()) {
+            return experienceValueToMonths(rangeMatcher.group(1), rangeMatcher.group(3));
+        }
+
+        Matcher singleMatcher = EXPERIENCE_SINGLE_PATTERN.matcher(text);
+        if (singleMatcher.find()) {
+            return experienceValueToMonths(singleMatcher.group(1), singleMatcher.group(2));
+        }
+
+        Matcher reverseMatcher = EXPERIENCE_REVERSE_PATTERN.matcher(text);
+        if (reverseMatcher.find()) {
+            return experienceValueToMonths(reverseMatcher.group(1), reverseMatcher.group(2));
+        }
+
+        return -1;
+    }
+
+    private int experienceValueToMonths(String value, String unit) {
+        double amount = Double.parseDouble(value);
+        String normalizedUnit = unit.toLowerCase(Locale.ROOT);
+        if (normalizedUnit.startsWith("month") || normalizedUnit.startsWith("mo")) {
+            return Math.max(0, (int) Math.round(amount));
+        }
+        return Math.max(0, (int) Math.round(amount * 12.0));
+    }
+
+    /**
+     * Compares candidate relevant full-time experience (Y) with JD-required experience (A).
+     * Duration match = Math.min((double) Y / A, 1.0) * 100.
+     * Never uses a fixed maximum benchmark. Internships are excluded.
+     */
+    private double calculateDurationScore(int fullTimeMonths, int requiredExperienceMonths) {
+        if (requiredExperienceMonths == 0) {
+            return 100.0;
+        }
+        if (requiredExperienceMonths < 0) {
+            throw new IllegalArgumentException("A duration score requires an explicit JD experience requirement");
+        }
+        if (fullTimeMonths <= 0) {
+            return 0.0;
+        }
+        return Math.min((double) fullTimeMonths / requiredExperienceMonths, 1.0) * 100.0;
+    }
+
+    private int validateExperienceScore(
+            int aiScore,
+            int totalMonths,
+            JsonNode structured,
+            int requiredExperienceMonths) {
+
+        // No stated minimum or an explicit fresher role: do not apply arbitrary caps.
+        if (requiredExperienceMonths <= 0) {
+            return aiScore;
+        }
+
         int expCount = structured.path("experience").size();
         int projCount = structured.path("projects").size();
+
         if (expCount == 0 && projCount == 0) {
             return Math.min(aiScore, 25);
         }

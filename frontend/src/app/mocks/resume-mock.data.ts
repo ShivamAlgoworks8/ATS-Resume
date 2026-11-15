@@ -1,4 +1,4 @@
-import { StructuredResume } from '../models/resume.models';
+import { AtsAnalysisResponse, ResumeSuggestion, StructuredResume } from '../models/resume.models';
 
 export function createEmptyStructuredResume(): StructuredResume {
   return {

@@ -260,7 +260,8 @@ public class ResumeParsingService {
 
         String parsedSummary = capSummaryWords(input.path("professionalSummary").asText("").trim(), 80);
         root.put("professionalSummary", parsedSummary);
-        // Keep the candidate's own summary across saves/analyses; only default to the parsed one
+        // Keep the candidate's own summary across saves/analyses; only default to the
+        // parsed one
         String keptOriginal = input.path("originalSummary").asText("").trim();
         root.put("originalSummary", keptOriginal.isEmpty() ? parsedSummary : keptOriginal);
 
@@ -271,7 +272,8 @@ public class ResumeParsingService {
                 ArrayNode skills = mapper.createArrayNode();
                 for (JsonNode s : cat.path("skills")) {
                     String val = s.asText("").trim();
-                    if (!val.isEmpty() && !ResumeAnalysisService.isNonTechnicalOrSoftSkill(val) && appearsInText(val, sourceText)) {
+                    if (!val.isEmpty() && !ResumeAnalysisService.isNonTechnicalOrSoftSkill(val)
+                            && appearsInText(val, sourceText)) {
                         skills.add(val);
                     }
                 }
@@ -300,6 +302,11 @@ public class ResumeParsingService {
                 eNode.put("id", "exp-" + expIdx++);
                 eNode.put("company", company);
                 eNode.put("jobTitle", jobTitle);
+                String empType = exp.path("employmentType").asText("").trim();
+                if (empType.isEmpty()) {
+                    empType = isInternship(exp) ? "INTERNSHIP" : "FULL_TIME";
+                }
+                eNode.put("employmentType", empType);
                 eNode.put("location", exp.path("location").asText("").trim());
                 eNode.put("startDate", exp.path("startDate").asText("").trim());
                 eNode.put("endDate", exp.path("endDate").asText("").trim());
@@ -339,7 +346,8 @@ public class ResumeParsingService {
                 }
                 String tech = proj.path("technologies").asText(proj.path("domain").asText("")).trim();
                 String firstBullet = bullets.isEmpty() ? "" : bullets.get(0).asText("");
-                if (!appearsInText(title, sourceText) && (firstBullet.isEmpty() || !appearsInText(firstBullet, sourceText))) {
+                if (!appearsInText(title, sourceText)
+                        && (firstBullet.isEmpty() || !appearsInText(firstBullet, sourceText))) {
                     continue;
                 }
                 ObjectNode pNode = projArr.addObject();
@@ -398,15 +406,41 @@ public class ResumeParsingService {
             }
         }
 
+        root.put("fullTimeExperienceMonths", calculateExperienceMonths(root, false));
+        root.put("internshipExperienceMonths", calculateExperienceMonths(root, true));
         return root;
     }
 
+    public static boolean isInternship(JsonNode exp) {
+        if (exp == null) {
+            return false;
+        }
+        String empType = exp.path("employmentType").asText("").trim().toLowerCase(Locale.ROOT);
+        if (empType.contains("intern") || empType.contains("trainee")) {
+            return true;
+        }
+        String title = exp.path("jobTitle").asText("").trim().toLowerCase(Locale.ROOT);
+        return title.matches("(?i).*\\b(intern|internship|trainee)\\b.*");
+    }
+
     public int calculateExperienceMonths(JsonNode structured) {
+        return calculateExperienceMonths(structured, false);
+    }
+
+    public int calculateInternshipMonths(JsonNode structured) {
+        return calculateExperienceMonths(structured, true);
+    }
+
+    public int calculateExperienceMonths(JsonNode structured, boolean internshipsOnly) {
         if (structured == null || !structured.path("experience").isArray()) {
             return 0;
         }
         List<YearMonth[]> intervals = new ArrayList<>();
         for (JsonNode exp : structured.path("experience")) {
+            boolean isIntern = isInternship(exp);
+            if (internshipsOnly != isIntern) {
+                continue;
+            }
             YearMonth start = parseYearMonth(exp.path("startDate").asText(""), false);
             YearMonth end = parseYearMonth(exp.path("endDate").asText(""), true);
             if (start != null && end != null && !end.isBefore(start)) {
@@ -500,6 +534,8 @@ public class ResumeParsingService {
         root.putArray("projects");
         root.putArray("education");
         root.putArray("achievements");
+        root.put("fullTimeExperienceMonths", calculateExperienceMonths(root, false));
+        root.put("internshipExperienceMonths", calculateExperienceMonths(root, true));
         return root;
     }
 

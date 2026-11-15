@@ -9,6 +9,7 @@ import {
   SuggestionDecision,
 } from '../models/resume.models';
 import {
+  buildPreviewAtsAnalysis,
   createEmptyStructuredResume,
   parseExtractedTextToStructuredResume,
 } from '../mocks/resume-mock.data';
@@ -197,23 +198,23 @@ export class WorkflowStateService {
         this.toast.show('ATS analysis completed.');
         onComplete();
       },
-      error: () => {
-        // The current backend does not expose /analyze, so keep the local preview usable
-        // while marking it clearly as an estimate.
-        const computedAnalysis = buildPreviewAtsAnalysis(
-          resume.id,
-          this.editableStructured(),
-          resume.extractedText,
-          requestPayload.jobTitle,
-          requestPayload.companyName,
-          requestPayload.jobDescription
-        );
-        this.analysisResult.set(computedAnalysis);
-        this.recordHistoryEntry(resume, computedAnalysis);
-        this.analyzing.set(false);
-        this.toast.show('Preview analysis complete. This result was generated locally.');
-        onComplete();
-      },
+        error: () => {
+          // The current backend does not expose /analyze, so keep the local preview usable
+          // while marking it clearly as an estimate.
+          const computedAnalysis = buildPreviewAtsAnalysis(
+            resume.id,
+            this.editableStructured(),
+            resume.extractedText,
+            requestPayload.jobTitle,
+            requestPayload.companyName,
+            requestPayload.jobDescription
+          );
+          this.analysisResult.set(computedAnalysis);
+          this.recordHistoryEntry(resume, computedAnalysis);
+          this.analyzing.set(false);
+          this.toast.show('Preview analysis complete. This result was generated locally.');
+          onComplete();
+        },
     });
   }
 
@@ -562,25 +563,25 @@ export class WorkflowStateService {
     });
   }
 
-  addSavedJd(jd: Omit<SavedJobDescription, 'id' | 'savedDate'>): void {
-    const created: SavedJobDescription = {
-      ...jd,
-      id: `jd-${Date.now()}`,
-      savedDate: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-      isMockData: false,
-    };
-    this.savedJds.update((list) => [created, ...list]);
-    this.toast.show(`Saved "${created.title}".`);
-  }
+    addSavedJd(jd: Omit<SavedJobDescription, 'id' | 'savedDate'>): void {
+      const created: SavedJobDescription = {
+        ...jd,
+        id: `jd-${Date.now()}`,
+        savedDate: new Date().toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
+        isMockData: false,
+      };
+      this.savedJds.update((list) => [created, ...list]);
+      this.toast.show(`Saved "${created.title}".`);
+    }
 
-  deleteSavedJd(id: string): void {
-    this.savedJds.update((list) => list.filter((item) => item.id !== id));
-    this.toast.show('Removed job description.');
-  }
+    deleteSavedJd(id: string): void {
+      this.savedJds.update((list) => list.filter((item) => item.id !== id));
+      this.toast.show('Removed job description.');
+    }
 
   private recordHistoryEntry(resume: ResumeRecord, analysis: AtsAnalysisResponse): void {
     const entry: AnalysisHistoryRecord = {
