@@ -40,6 +40,10 @@ export class StepStudioComponent {
 
   readonly studioFeedbackBanner = signal<string | null>(null);
 
+  goToAnalyzer(): void {
+    this.router.navigate(['/resume-analyzer']);
+  }
+
   private patchEditable(mutator: (draft: StructuredResume) => void): void {
     const copy: StructuredResume = JSON.parse(
       JSON.stringify(this.state.editableStructured())
@@ -502,9 +506,9 @@ export class StepStudioComponent {
         ${logoMarkup}
         <div class="header-line"></div>
 
-        <div class="candidate-name">${this.escapeHtml(r.contact.fullName || 'Aditya Srivastav')}</div>
-        <div class="candidate-title">${this.escapeHtml(r.contact.title || 'Principal Full Stack Engineer')}</div>
-        <div class="candidate-exp">${this.escapeHtml(r.contact.totalExperience || 'Total Experience: 15 Years')}</div>
+        <div class="candidate-name">${this.escapeHtml(r.contact.fullName || 'Candidate Name')}</div>
+        ${r.contact.title ? `<div class="candidate-title">${this.escapeHtml(r.contact.title)}</div>` : ''}
+        ${r.contact.totalExperience ? `<div class="candidate-exp">${this.escapeHtml(r.contact.totalExperience)}</div>` : ''}
 
         ${
           r.professionalSummary

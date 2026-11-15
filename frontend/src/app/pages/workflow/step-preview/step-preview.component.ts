@@ -20,4 +20,8 @@ export class StepPreviewComponent {
   returnToGenerator(): void {
     this.router.navigate(['/resume-generator']);
   }
+
+  returnToAnalyzer(): void {
+    this.router.navigate(['/resume-analyzer']);
+  }
 }

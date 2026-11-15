@@ -127,10 +127,20 @@ export class WorkflowStateService {
 
   setActiveResume(record: ResumeRecord): void {
     this.activeResume.set(record);
-    const parsedOrig = parseExtractedTextToStructuredResume(
-      record.extractedText,
-      record.originalFileName || record.fileName
-    );
+    const hasBackendStructured =
+      record.structuredResume &&
+      typeof record.structuredResume === 'object' &&
+      (record.structuredResume.contact?.fullName ||
+        record.structuredResume.skillCategories?.length ||
+        record.structuredResume.projects?.length ||
+        record.structuredResume.experience?.length);
+
+    const parsedOrig = hasBackendStructured
+      ? (record.structuredResume as StructuredResume)
+      : parseExtractedTextToStructuredResume(
+          record.extractedText,
+          record.originalFileName || record.fileName
+        );
     this.originalStructured.set(parsedOrig);
     this.editableStructured.set(JSON.parse(JSON.stringify(parsedOrig)));
     this.analysisResult.set(null);

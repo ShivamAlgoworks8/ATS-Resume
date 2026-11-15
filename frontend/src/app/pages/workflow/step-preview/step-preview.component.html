@@ -10,18 +10,33 @@
       <button type="button" class="btn-outline" (click)="returnToGenerator()">
         ← Resume Generator
       </button>
-      <button type="button" class="btn-primary-action" (click)="printOrSaveBrowserPdf()">
-        Download PDF
-      </button>
+      @if (state.activeResume()) {
+        <button type="button" class="btn-primary-action" (click)="printOrSaveBrowserPdf()">
+          Download PDF
+        </button>
+      }
     </div>
   </div>
 
-  <div class="latex-paper-container">
-    <article class="latex-paper-sheet template-algoworks" aria-label="ATS Resume Preview">
-      <app-algoworks-resume
-        [resume]="state.editableStructured()"
-        [fallbackTitle]="state.jobTitle()"
-      />
-    </article>
-  </div>
+  @if (!state.activeResume()) {
+    <div class="empty-state-card no-print" style="text-align: center; padding: 64px 24px; background: #ffffff; border-radius: 12px; border: 1.5px dashed #d1d5db; margin: 32px auto; max-width: 580px;">
+      <div style="font-size: 48px; margin-bottom: 16px;">📄</div>
+      <h2 style="font-size: 20px; font-weight: 700; color: #111827; margin: 0 0 8px;">No Resume Uploaded Yet</h2>
+      <p style="color: #6b7280; font-size: 14px; line-height: 1.5; margin: 0 auto 24px;">
+        Please upload your resume first to preview it in the Algoworks template.
+      </p>
+      <button type="button" class="btn-primary-action" (click)="returnToAnalyzer()">
+        Upload Resume
+      </button>
+    </div>
+  } @else {
+    <div class="latex-paper-container">
+      <article class="latex-paper-sheet template-algoworks" aria-label="ATS Resume Preview">
+        <app-algoworks-resume
+          [resume]="state.editableStructured()"
+          [fallbackTitle]="state.jobTitle()"
+        />
+      </article>
+    </div>
+  }
 </div>
