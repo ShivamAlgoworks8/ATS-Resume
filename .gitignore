@@ -5,3 +5,5 @@ target/
 uploads/
 .vscode/
 .vs/
+.env
+backend/.env
